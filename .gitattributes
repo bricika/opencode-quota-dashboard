@@ -1,1 +1,2 @@
 * text=auto eol=lf
+dist/gui-experimental.cjs -diff linguist-generated=true

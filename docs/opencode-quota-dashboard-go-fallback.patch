@@ -1,0 +1,96 @@
+diff --git a/README.md b/README.md
+index 8cab61e..fe8e91d 100644
+--- a/README.md
++++ b/README.md
+@@ -80,7 +80,7 @@ GUI 改动后 `npm run dev` 会监听并重载窗口；服务端 `src/index.ts`
+ | 插件 | OpenCode integration | 环境变量兜底 |
+ |---|---|---|
+ | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` |
+-| OpenCode Go | `opencode-go` | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
++| OpenCode Go | `opencode-go` → 回退 `opencode` | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
+ | GLM / Z.AI | `zai` | `ZAI_API_KEY` / `ZHIPU_API_KEY` / `BIGMODEL_API_KEY` / `GLM_API_KEY` |
+ | MiMo | `xiaomi` | `XIAOMI_API_KEY` / `MIMO_API_KEY` |
+ 
+@@ -123,7 +123,7 @@ Go 的 `go/status` 给的是**一个共享用量池**（当前 `$60`），不是
+ | 现象 | 处理 |
+ |---|---|
+ | 所有 provider 都显示“未配置” | 在 OpenCode 里运行 `/connect`，确认 `deepseek` / `opencode-go` / `zai` 有连接 |
+-| Go 显示 401 | 检查 `OpenCode Go` 是否连接；插件会优先使用 active 连接，其次环境变量 |
++| Go 显示 401 / 未配置 | 检查 `OpenCode Go` 或 `OpenCode` 集成；插件先读 `opencode-go`，未连接时回退到 `opencode`，最后读环境变量 |
+ | GLM 显示 401 | 默认接口是 `open.bigmodel.cn`；如果使用的是国际站 key，在设置里把 GLM 地址改成对应域名 |
+ | MiMo 显示未连接 | `/connect` 连接 Xiaomi，或在设置页填 MiMo Key |
+ | 悬浮胶囊/面板没有出现 | 重开窗口；确认 `opencode plugin list` 有 `quota-dashboard`，且 `dist/gui-experimental.cjs` 存在 |
+diff --git a/src/providers.ts b/src/providers.ts
+index 6e6180d..2ef82bc 100644
+--- a/src/providers.ts
++++ b/src/providers.ts
+@@ -104,16 +104,40 @@ function envKey(names: readonly string[]): ResolvedKey | null {
+   return null
+ }
+ 
++/**
++ * OpenCode Go 的凭据可能落在两个集成下：
++ * - `opencode-go`：用户显式连接 OpenCode Go 时；
++ * - `opencode`：OpenCode 2.4.x 的 `opencode-go` provider 把 integrationID 指向主 OpenCode 集成。
++ *
++ * 先读 Go 专用集成；没有连接时回退到主 OpenCode 集成；两者都没有才读环境变量。
++ * 这样既保留独立 Go Key 的优先级，也兼容 Windows/Linux 上通过 `/connect` 主 OpenCode 账户开通 Go 的情况。
++ */
++const GO_INTEGRATION_IDS = ["opencode-go", "opencode"] as const
++
++async function resolveIntegrationChain(
++  runtime: Runtime,
++  integrationIDs: readonly string[],
++): Promise<ResolvedKey | null> {
++  for (const integrationID of integrationIDs) {
++    const key = await resolveIntegration(runtime, integrationID)
++    if (key) return key
++  }
++  return null
++}
++
+ export async function resolveKey(
+   runtime: Runtime,
+-  integrationID: string,
++  integrationID: string | readonly string[],
+   envNames: readonly string[],
+   manualKey = "",
+ ): Promise<ResolvedKey | null> {
+   if (manualKey.trim() !== "") {
+     return { key: manualKey.trim(), source: "settings", label: "设置" }
+   }
+-  const integration = await resolveIntegration(runtime, integrationID)
++  const integration = await resolveIntegrationChain(
++    runtime,
++    typeof integrationID === "string" ? [integrationID] : integrationID,
++  )
+   if (integration) return integration
+   return envKey(envNames)
+ }
+@@ -210,7 +234,7 @@ export async function loadGo(
+   runtime: Runtime,
+   options: { force: boolean; currentModel?: { provider?: string; model?: string } | null; signal?: AbortSignal },
+ ) {
+-  const key = await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
++  const key = await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+   if (!key) return missing("OpenCode Go", key)
+   if (!runtime.settings.go) {
+     return { configured: true, ok: false, code: "disabled", error: "Go 已在设置中关闭", credential: credentialOf(key) }
+@@ -508,7 +532,7 @@ export async function loadMimo(
+  * the subscription-wide percentage; per-model rows stay in the panel.
+  */
+ export async function loadGoOverall(runtime: Runtime, signal?: AbortSignal) {
+-  const key = await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
++  const key = await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+   if (!key) return { ok: false, code: "missing-key", error: "未配置 OpenCode Go 凭据" }
+   if (!runtime.settings.go) return { ok: false, code: "disabled", error: "Go 已在设置中关闭" }
+ 
+@@ -673,7 +697,7 @@ export async function loadSnapshot(
+ export async function loadBadge(runtime: Runtime, signal?: AbortSignal) {
+   const deepseekKey = runtime.settings.deepseek ? await resolveKey(runtime, "deepseek", ["DEEPSEEK_API_KEY"]) : null
+   const goKey = runtime.settings.go
+-    ? await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
++    ? await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+     : null
+ 
+   const [deepseekR, goR] = await Promise.all([

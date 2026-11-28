@@ -3,7 +3,7 @@
  * `lib/data.js`; no I/O, no credentials, deterministic.
  */
 
-export const BUILD = "0.1.1"
+export const BUILD = "0.1.2"
 
 export const GO_PLAN_LABELS: Record<string, string> = {
   go: "Go",

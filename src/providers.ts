@@ -104,16 +104,40 @@ function envKey(names: readonly string[]): ResolvedKey | null {
   return null
 }
 
+/**
+ * OpenCode Go 的凭据可能落在两个集成下：
+ * - `opencode-go`：用户显式连接 OpenCode Go 时；
+ * - `opencode`：OpenCode 2.4.x 的 `opencode-go` provider 把 integrationID 指向主 OpenCode 集成。
+ *
+ * 先读 Go 专用集成；没有连接时回退到主 OpenCode 集成；两者都没有才读环境变量。
+ * 这样既保留独立 Go Key 的优先级，也兼容通过 `/connect` 主 OpenCode 账户开通 Go 的情况。
+ */
+const GO_INTEGRATION_IDS = ["opencode-go", "opencode"] as const
+
+async function resolveIntegrationChain(
+  runtime: Runtime,
+  integrationIDs: readonly string[],
+): Promise<ResolvedKey | null> {
+  for (const integrationID of integrationIDs) {
+    const key = await resolveIntegration(runtime, integrationID)
+    if (key) return key
+  }
+  return null
+}
+
 export async function resolveKey(
   runtime: Runtime,
-  integrationID: string,
+  integrationID: string | readonly string[],
   envNames: readonly string[],
   manualKey = "",
 ): Promise<ResolvedKey | null> {
   if (manualKey.trim() !== "") {
     return { key: manualKey.trim(), source: "settings", label: "设置" }
   }
-  const integration = await resolveIntegration(runtime, integrationID)
+  const integration = await resolveIntegrationChain(
+    runtime,
+    typeof integrationID === "string" ? [integrationID] : integrationID,
+  )
   if (integration) return integration
   return envKey(envNames)
 }
@@ -210,7 +234,7 @@ export async function loadGo(
   runtime: Runtime,
   options: { force: boolean; currentModel?: { provider?: string; model?: string } | null; signal?: AbortSignal },
 ) {
-  const key = await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+  const key = await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
   if (!key) return missing("OpenCode Go", key)
   if (!runtime.settings.go) {
     return { configured: true, ok: false, code: "disabled", error: "Go 已在设置中关闭", credential: credentialOf(key) }
@@ -508,7 +532,7 @@ export async function loadMimo(
  * the subscription-wide percentage; per-model rows stay in the panel.
  */
 export async function loadGoOverall(runtime: Runtime, signal?: AbortSignal) {
-  const key = await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+  const key = await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
   if (!key) return { ok: false, code: "missing-key", error: "未配置 OpenCode Go 凭据" }
   if (!runtime.settings.go) return { ok: false, code: "disabled", error: "Go 已在设置中关闭" }
 
@@ -673,7 +697,7 @@ export async function loadSnapshot(
 export async function loadBadge(runtime: Runtime, signal?: AbortSignal) {
   const deepseekKey = runtime.settings.deepseek ? await resolveKey(runtime, "deepseek", ["DEEPSEEK_API_KEY"]) : null
   const goKey = runtime.settings.go
-    ? await resolveKey(runtime, "opencode-go", ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
+    ? await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
     : null
 
   const [deepseekR, goR] = await Promise.all([

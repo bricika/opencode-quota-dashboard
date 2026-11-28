@@ -37,7 +37,7 @@ opencode plugin add github:bricika/opencode-quota-dashboard
 固定版本：
 
 ```powershell
-opencode plugin add github:bricika/opencode-quota-dashboard#v0.1.1
+opencode plugin add github:bricika/opencode-quota-dashboard#v0.1.2
 ```
 
 GitHub 安装取 `main` 的最新提交；npm 仍是推荐方式。
@@ -80,7 +80,7 @@ GUI 改动后 `npm run dev` 会监听并重载窗口；服务端 `src/index.ts` 
 | 插件 | OpenCode integration | 环境变量兜底 |
 |---|---|---|
 | DeepSeek | `deepseek` | `DEEPSEEK_API_KEY` |
-| OpenCode Go | `opencode-go` | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
+| OpenCode Go | `opencode-go` → 回退 `opencode` | `OPENCODE_GO_API_KEY` / `OPENCODE_API_KEY` |
 | GLM / Z.AI | `zai` | `ZAI_API_KEY` / `ZHIPU_API_KEY` / `BIGMODEL_API_KEY` / `GLM_API_KEY` |
 | MiMo | `xiaomi` | `XIAOMI_API_KEY` / `MIMO_API_KEY` |
 
@@ -123,7 +123,7 @@ Go 的 `go/status` 给的是**一个共享用量池**（当前 `$60`），不是
 | 现象 | 处理 |
 |---|---|
 | 所有 provider 都显示“未配置” | 在 OpenCode 里运行 `/connect`，确认 `deepseek` / `opencode-go` / `zai` 有连接 |
-| Go 显示 401 | 检查 `OpenCode Go` 是否连接；插件会优先使用 active 连接，其次环境变量 |
+| Go 显示 401 / 未配置 | 检查 `OpenCode Go` 或 `OpenCode` 集成；插件先读 `opencode-go`，未连接时回退到 `opencode`，最后读环境变量 |
 | GLM 显示 401 | 默认接口是 `open.bigmodel.cn`；如果使用的是国际站 key，在设置里把 GLM 地址改成对应域名 |
 | MiMo 显示未连接 | `/connect` 连接 Xiaomi，或在设置页填 MiMo Key |
 | 悬浮胶囊/面板没有出现 | 重开窗口；确认 `opencode plugin list` 有 `quota-dashboard`，且 `dist/gui-experimental.cjs` 存在 |

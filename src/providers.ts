@@ -270,6 +270,7 @@ export async function loadGo(
   const status = statusR.ok
     ? shapeGoStatus(statusR.value)
     : { ...errorView(statusR.error, "opencode") }
+  const periodCost = activityR.ok ? sumActivityCost(activityR.value) : null
 
   let models: any = { ok: false, code: "no-usage", error: "Go 分模型用量读取失败", rows: [], configured: [], unconfigured: [] }
   if (usageR.ok) {
@@ -282,7 +283,6 @@ export async function loadGo(
       focus: GO_FOCUS_MODELS,
       currentModel: options.currentModel ?? null,
     })
-    const periodCost = activityR.ok ? sumActivityCost(activityR.value) : null
     const calibrated = calibrateGoModels(shaped, status, {
       autoCalibrate: runtime.settings.autoCalibrate,
       periodCost,
@@ -300,7 +300,43 @@ export async function loadGo(
         void saveAutoQuotas(runtime.ctx, runtime.autoQuotas).catch(() => undefined)
       }
     }
-    models = { ok: true, ...calibrated }
+
+    // `usage/models` is a rolling 30-day window; the Go pool is the current
+    // subscription period. Convert the list-price usage with the same
+    // periodScale the calibration used, so the panel percentage is comparable
+    // to the pool percentage. Keep the raw 30-day number for reference.
+    const totalListCost = (calibrated.rows ?? []).reduce(
+      (sum: number, row: any) => sum + Math.max(0, Number(row.used) || 0),
+      0,
+    )
+    const calibrationScale = Number(calibrated.calibration?.periodScale)
+    const periodScale =
+      Number.isFinite(calibrationScale) && calibrationScale > 0
+        ? calibrationScale
+        : periodCost !== null && periodCost > 0 && totalListCost > 0
+          ? periodCost / totalListCost
+          : 1
+    const rows = (calibrated.rows ?? []).map((row: any) => {
+      const periodUsed = row.used * periodScale
+      const limit = row.limit
+      return {
+        ...row,
+        periodScale,
+        periodUsed,
+        periodRemaining: limit ? Math.max(0, limit - periodUsed) : null,
+        periodPercent: limit ? Math.min(100, Math.max(0, (periodUsed / limit) * 100)) : null,
+      }
+    })
+    models = {
+      ok: true,
+      ...calibrated,
+      rows,
+      configured: rows.filter((row: any) => row.configured),
+      unconfigured: rows.filter((row: any) => !row.configured),
+      current: rows.find((row: any) => row.current) ?? null,
+      totalUsed: rows.reduce((sum: number, row: any) => sum + row.used, 0),
+      periodTotalUsed: rows.reduce((sum: number, row: any) => sum + (row.periodUsed ?? row.used), 0),
+    }
   } else {
     models = { ...errorView(usageR.error, "opencode"), rows: [], configured: [], unconfigured: [] }
   }
@@ -310,7 +346,7 @@ export async function loadGo(
     ok: status.ok === true,
     status,
     models,
-    periodCost: activityR.ok ? sumActivityCost(activityR.value) : null,
+    periodCost,
     credential: credentialOf(key),
     consoleUrl: "https://opencode.ai/console",
     usageUrl: "https://opencode.ai/console/activity/usage",

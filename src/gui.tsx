@@ -460,29 +460,39 @@ function GoTab(props: { go: any }) {
         <div>
           <div style={{ "font-size": "12px", "font-weight": 600, "margin-bottom": "4px" }}>分模型额度</div>
           <For each={configuredRows()}>
-            {(row) => (
-              <Card
-                title={row.label}
-                tone={row.over ? "danger" : row.percent >= 90 ? "danger" : row.percent >= 70 ? "warn" : "normal"}
-              >
-                <div style={{ display: "flex", "justify-content": "space-between", "align-items": "baseline", gap: "8px" }}>
-                  <span style={{ "font-size": "18px", "font-weight": 600 }}>{row.percent === null ? "—" : formatPercent(row.percent)}</span>
-                  <span style={{ display: "inline-flex", gap: "4px" }}>
-                    <Show when={row.current}>
-                      <StatusPill ok={true} text="当前" />
-                    </Show>
-                    <Show when={row.calibrated}>
-                      <StatusPill ok={true} text="自动校准" />
-                    </Show>
-                  </span>
-                </div>
-                <Progress value={Number(row.percent ?? 0)} />
-                <div style={{ "font-size": "10px", color: colors().muted, "margin-top": "4px" }}>
-                  已用 ${Number(row.used ?? 0).toFixed(2)} / ${Number(row.limit ?? 0).toFixed(0)} · 剩余 $
-                  {Number(row.remaining ?? 0).toFixed(2)} · {formatTokens(row.tokens)} tokens
-                </div>
-              </Card>
-            )}
+            {(row) => {
+              const percent = row.periodPercent ?? row.percent
+              const used = row.periodUsed ?? row.used
+              const remaining = row.periodRemaining ?? row.remaining
+              return (
+                <Card
+                  title={row.label}
+                  tone={row.over ? "danger" : percent >= 90 ? "danger" : percent >= 70 ? "warn" : "normal"}
+                >
+                  <div style={{ display: "flex", "justify-content": "space-between", "align-items": "baseline", gap: "8px" }}>
+                    <span style={{ "font-size": "18px", "font-weight": 600 }}>{percent === null ? "—" : formatPercent(percent)}</span>
+                    <span style={{ display: "inline-flex", gap: "4px" }}>
+                      <Show when={row.current}>
+                        <StatusPill ok={true} text="当前" />
+                      </Show>
+                      <Show when={row.calibrated}>
+                        <StatusPill ok={true} text="自动校准" />
+                      </Show>
+                    </span>
+                  </div>
+                  <Progress value={Number(percent ?? 0)} />
+                  <div style={{ "font-size": "10px", color: colors().muted, "margin-top": "4px" }}>
+                    本期折算 已用 ${Number(used ?? 0).toFixed(2)} / ${Number(row.limit ?? 0).toFixed(0)} · 剩余 $
+                    {Number(remaining ?? 0).toFixed(2)} · {formatTokens(row.tokens)} tokens
+                  </div>
+                  <Show when={row.periodUsed !== undefined}>
+                    <div style={{ "font-size": "10px", color: colors().muted, "margin-top": "2px" }}>
+                      30 天原始 ${Number(row.used ?? 0).toFixed(2)} / ${Number(row.limit ?? 0).toFixed(0)}
+                    </div>
+                  </Show>
+                </Card>
+              )
+            }}
           </For>
         </div>
       </Show>
@@ -492,7 +502,8 @@ function GoTab(props: { go: any }) {
           <Show when={calibration().applied} fallback={`自动校准未应用：${calibration().reason ?? "未知"}`}>
             自动校准：{GO_MODEL_LABELS[calibration().model] ?? calibration().model} 本期上限约 $
             {calibration().candidate}（置信度 {calibration().confidence}，份额 {formatPercent(calibration().share * 100)}）。
-            官方只给总池，分模型条是同一池的标价刻度，不能相加。
+            分模型百分比按本期折算{calibration().periodScale ? `（30 天原始 × ${formatPercent(calibration().periodScale * 100)}）` : ""}，
+            与总池口径对齐；每张卡片第二行保留 30 天原始用量。官方只给总池，分模型条是同一池的标价刻度，不能相加。
           </Show>
         </Notice>
       </Show>
@@ -503,7 +514,7 @@ function GoTab(props: { go: any }) {
           <For each={models().unconfigured}>
             {(row: any) => (
               <Row label={row.label}>
-                ${Number(row.used ?? 0).toFixed(2)} · {formatTokens(row.tokens)} tokens
+                ${Number(row.periodUsed ?? row.used ?? 0).toFixed(2)} · {formatTokens(row.tokens)} tokens
               </Row>
             )}
           </For>

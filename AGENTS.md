@@ -15,9 +15,10 @@ OpenCode Desktop 的额度面板插件：标题栏胶囊 + 侧边面板，显示
 
 ## 构建与运行
 
-- `npm run build`：构建 `dist/gui-experimental.cjs`。
-- `npm run dev`：Vite watch，改 GUI 后在 Desktop 窗口自动重载。
-- 服务端入口 `src/index.ts` 由 OpenCode 运行时直接加载；改动后需要重载插件或重启 Desktop。
+- GUI 是 Psychoscript 插件：`gui/plugin.toml` + 纯 CommonJS 的 `gui/init.js` + `gui/format.js`，不需要编译；`package.json` 的 `./gui-experimental` 必须指向 `./gui/plugin.toml`。
+- `npm run check:gui`：GUI 语法检查；`npm test`：服务端与 GUI 纯函数测试。
+- 服务端入口 `src/index.ts` 由 OpenCode 运行时直接加载；改动后需要重载插件（改了 `package.json` exports 或旧进程缓存了 manifest 时需重启 Desktop）。
+- `src/gui.tsx`、`vite.config.ts`、`dist/` 是 2.6.0 之前的旧 Electron GUI 遗留，不再加载，仅保留作参考。
 
 ## 安全
 

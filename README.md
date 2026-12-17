@@ -1,6 +1,6 @@
 # opencode-quota-dashboard
 
-OpenCode Desktop 的额度面板：会话右上角悬浮胶囊（显示 `opencode-go` 订阅总使用率）+ 右侧面板，集中查看：
+OpenCode Desktop（2.6.0+，Psychoscript GUI 插件）的额度面板：会话标题栏右侧（上下文长度左侧）的额度胶囊（显示当前模型所用 provider 的额度）+ 右侧面板，集中查看：
 
 - **DeepSeek**：API 余额、可用状态、赠金、充值余额；
 - **OpenCode Go**：本期 $60 用量池、5 小时 / 本周窗口、重置时间、分模型标价额度与自动校准；
@@ -10,6 +10,8 @@ OpenCode Desktop 的额度面板：会话右上角悬浮胶囊（显示 `opencod
 数据层从 [dsh-quota-dashboard](https://github.com/bricika/dsh-quota-dashboard) 移植；UI 按 OpenCode GUI 插件 API 重写。DSH 版单独发布为 `dsh-quota-dashboard`，本包只适用于 OpenCode。
 
 ## 安装
+
+要求 **OpenCode Desktop 2.6.0 或更新版本**。2.5.x 及更早版本只支持旧的 Electron GUI 插件（本版本已迁移到 Psychoscript，不再包含旧 `.cjs` 入口）。
 
 从 npm 安装（推荐）：
 
@@ -28,7 +30,7 @@ opencode plugin add opencode-quota-dashboard
 
 ### 从 GitHub 安装
 
-仓库已提交构建好的 `dist/gui-experimental.cjs`，也可以直接从 GitHub 安装：
+也可以直接从 GitHub 安装（2.6.0+，GUI 是 Psychoscript 纯 JS，无需构建）：
 
 ```powershell
 opencode plugin add github:bricika/opencode-quota-dashboard
@@ -37,12 +39,12 @@ opencode plugin add github:bricika/opencode-quota-dashboard
 固定版本：
 
 ```powershell
-opencode plugin add github:bricika/opencode-quota-dashboard#v0.1.2
+opencode plugin add github:bricika/opencode-quota-dashboard#v0.2.0
 ```
 
 GitHub 安装取 `main` 的最新提交；npm 仍是推荐方式。
 
-保存后 OpenCode 会自动重载插件；如果悬浮胶囊没有出现，重开一次窗口。Desktop 用户可在 **Settings > Extensions > Plugins** 查看。
+首次在 2.6.0 上加载时，Desktop 会弹窗请求启用插件（申请 `server-write` 权限，仅用于调用额度 RPC），点启用即可。如果胶囊或面板没有出现，在 **Settings > Extensions > Plugins** 里查看状态并点 **Reload**，或重启一次 OpenCode Desktop。
 
 ### 本地开发
 
@@ -50,7 +52,6 @@ GitHub 安装取 `main` 的最新提交；npm 仍是推荐方式。
 git clone https://github.com/bricika/opencode-quota-dashboard.git
 cd opencode-quota-dashboard
 npm install
-npm run build
 ```
 
 然后在全局配置里指向本地目录：
@@ -61,15 +62,15 @@ npm run build
 }
 ```
 
-GUI 改动后 `npm run dev` 会监听并重载窗口；服务端 `src/index.ts` 改动后重载插件或重启 Desktop。
+GUI 部分是 `gui/plugin.toml` + 纯 CommonJS 的 `gui/init.js`（`@opencode/plugin` + `@opencode/ui`，无需编译），保存文件后由 Desktop 重载；服务端 `src/index.ts` 改动后重载插件或重启 Desktop。
 
 ## 使用
 
-- **悬浮额度胶囊**：会话右上角、上下文使用率下方只显示**当前会话所用 provider** 的额度：OpenCode Go 显示 `opencode-go` 订阅总使用率（如 `opencode-go 42%`），DeepSeek 显示 API 余额，GLM 显示余额或 Coding Plan 窗口，MiMo 显示余额或 Token Plan。分模型明细在面板的 Go 标签里看。红点表示额度告警。点击直接打开右侧额度面板。
+- **额度胶囊**（会话标题栏右侧、上下文长度左侧，`session.header` 槽位）：只显示**当前模型所用 provider** 的额度：OpenCode Go 显示 `opencode-go` 订阅总使用率（如 `opencode-go 42%`），DeepSeek 显示 API 余额，GLM 显示余额或 Coding Plan 窗口，MiMo 显示余额或 Token Plan。分模型明细在面板的 Go 标签里看。点击直接打开右侧额度面板。
 - **`/quota`**：打开额度面板。有活动会话时开右侧面板；没有会话时开对话框。
 - **`/quota-settings`**：直接打开设置页。
 - **面板标签**：概览 / Go / DeepSeek / GLM / MiMo / 设置。
-- **胶囊显隐**：右侧面板打开时胶囊自动隐藏；窗口宽度小于 1400px 时也隐藏，避免压到对话。可在设置里关闭“悬浮额度胶囊”。
+- **胶囊显隐**：可在面板的设置页关闭“悬浮额度胶囊”。胶囊固定每 2 分钟刷新一次摘要。
 - **日期范围**：3 天 / 7 天 / 30 天；影响 GLM 与 MiMo 的用量图，以及 GLM 本地历史。
 - **刷新**：悬浮胶囊每 2 分钟刷新当前 provider 的额度（Go 为总使用率）；面板按设置间隔（默认 5 分钟）刷新，也可点刷新按钮立即取数。
 
@@ -116,8 +117,8 @@ Go 的 `go/status` 给的是**一个共享用量池**（当前 `$60`），不是
 - **DeepSeek 官网按日用量不可用**：它依赖 `platform.deepseek.com` 的账号登录态，OpenCode 只保存 API Key；本插件只显示 API 余额。
 - **GLM 按日用量是本地采样**：官方接口只返回累计消费；插件从运行起按天记录累计消费差，历史会逐步积累，首次运行前几天可能不完整。
 - **MiMo 需要先连接**：在 OpenCode 里 `/connect` 选择 Xiaomi，或在设置页粘贴 MiMo Key；否则 MiMo 标签显示未连接。
-- **GUI 插件 API 是实验性的**：OpenCode 次版本升级后可能需要按新的 `@opencode/plugin` 版本重新构建。
-- **入口位置由宿主布局决定**：Desktop 2.2.7 在当前单标签布局里不显示 `TitlebarItem`，因此常驻入口改为会话右上角的悬浮胶囊；它使用固定定位，只在 `session.header` 槽存在的会话页显示，首页用 `/quota` 打开。Go 时胶囊显示 `opencode-go` 订阅总使用率，分模型明细在面板里。
+- **GUI 插件 API 是实验性的**：2.6.0 起 Desktop 只加载 Psychoscript GUI 插件（`./gui-experimental` 指向 `plugin.toml`），旧的 `@opencode/plugin/gui` + Vite/Solid `.cjs` 打包方式已被宿主忽略。OpenCode 升级不兼容时可能需要按新的 contract 调整 `gui/`。
+- **入口位置由宿主决定**：2.6.0 的常驻入口是会话标题栏右侧、上下文长度左侧的 `session.header` 槽位胶囊；另有侧边“额度”面板（`/quota` 或侧栏 `+` 菜单）与宿主主视图不可用时的额度对话框。Go 时胶囊显示 `opencode-go` 订阅总使用率，分模型明细在面板里。
 
 ## 故障排查
 
@@ -127,7 +128,7 @@ Go 的 `go/status` 给的是**一个共享用量池**（当前 `$60`），不是
 | Go 显示 401 / 未配置 | 检查 `OpenCode Go` 或 `OpenCode` 集成；插件先读 `opencode-go`，未连接时回退到 `opencode`，最后读环境变量 |
 | GLM 显示 401 | 默认接口是 `open.bigmodel.cn`；如果使用的是国际站 key，在设置里把 GLM 地址改成对应域名 |
 | MiMo 显示未连接 | `/connect` 连接 Xiaomi，或在设置页填 MiMo Key |
-| 悬浮胶囊/面板没有出现 | 重开窗口；确认 `opencode plugin list` 有 `quota-dashboard`，且 `dist/gui-experimental.cjs` 存在 |
+| 胶囊/面板没有出现 | 确认 Desktop 是 2.6.0+；首次加载时在授权弹窗点“启用”；在 **Settings > Extensions > Plugins** 对 Quota Dashboard 点 **Reload**；确认 `opencode plugin list` 有 `quota-dashboard`，且 `gui/plugin.toml` 存在；旧服务端缓存了旧版 manifest 时需重启一次 Desktop |
 | 面板数字不更新 | 点刷新；确认 OpenCode 服务端能访问 `api.deepseek.com`、`opencode.ai`、`open.bigmodel.cn` |
 
 服务端日志：`~/.local/share/opencode/log/opencode.log`；Desktop 日志：`%APPDATA%\ai.opencode.desktop\logs\<会话目录>\`。
@@ -136,22 +137,21 @@ Go 的 `go/status` 给的是**一个共享用量池**（当前 `$60`），不是
 
 ```powershell
 npm install
-npm test          # 纯函数测试
-npm run build     # 生成 dist/gui-experimental.cjs
-npm run dev       # Vite watch，改 GUI 后自动重载窗口
+npm run check:gui # GUI 字节码语法检查
+npm test          # 纯函数测试（服务端 data.ts + gui/format.js）
 ```
 
-服务端入口 `src/index.ts` 由 OpenCode 运行时直接加载；改动后重载插件或重启 Desktop。GUI 入口 `src/gui.tsx` 由 Vite 构建成单个 CJS 文件。
+服务端入口 `src/index.ts` 由 OpenCode 运行时直接加载；改动后重载插件或重启 Desktop。GUI 入口是 `gui/plugin.toml` + `gui/init.js`（CommonJS，宿主提供 `@opencode/plugin` 和 `@opencode/ui`），`gui/format.js` 是纯格式化/胶囊摘要函数。`src/gui.tsx`、`vite.config.ts`、`dist/` 是 2.6.0 之前旧 Electron GUI 的历史实现，保留作参考，不再被加载。
 
 发布前自检：
 
 ```powershell
-npm run build
+npm run check:gui
 npm test
 npm pack --dry-run
 ```
 
-`prepublishOnly` 会在 `npm publish` 前自动执行 build + test。发布到 npm：
+`prepublishOnly` 会在 `npm publish` 前自动执行 check:gui + test。发布到 npm：
 
 ```powershell
 npm login
@@ -160,7 +160,7 @@ npm publish --registry=https://registry.npmjs.org/
 
 如果改成 scoped 包名（例如 `@bricika/opencode-quota-dashboard`），使用 `npm publish --access public --registry=https://registry.npmjs.org/`。
 
-GitHub Actions 会执行 `npm ci`、`npm test`、`npm run build`，并用 `git diff --exit-code` 检查 `dist/gui-experimental.cjs` 是否与源码同步。提交前先运行 `npm run build`。
+GitHub Actions 会执行 `npm ci`、`npm run check:gui`、`npm test`。
 
 ## 卸载 / 回滚
 

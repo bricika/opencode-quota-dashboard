@@ -13,6 +13,5 @@ jobs:
         with:
           node-version: 24
       - run: npm ci
+      - run: npm run check:gui
       - run: npm test
-      - run: npm run build
-      - run: git diff --exit-code -- dist/gui-experimental.cjs

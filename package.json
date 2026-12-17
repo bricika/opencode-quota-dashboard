@@ -1,6 +1,6 @@
 {
   "name": "opencode-quota-dashboard",
-  "version": "0.1.2",
+  "version": "0.2.0",
   "description": "OpenCode Desktop 额度面板：DeepSeek 余额、OpenCode Go 额度、GLM 与 MiMo 用量。",
   "type": "module",
   "license": "MIT",
@@ -35,22 +35,21 @@
   "exports": {
     ".": "./src/index.ts",
     "./rpc": "./src/rpc.ts",
-    "./gui-experimental": "./dist/gui-experimental.cjs"
+    "./gui-experimental": "./gui/plugin.toml"
   },
   "files": [
     "src",
-    "dist",
+    "gui",
     "README.md",
     "LICENSE"
   ],
   "scripts": {
-    "build": "vite build",
-    "dev": "vite build --watch",
+    "check:gui": "node --check gui/format.js && node --check gui/init.js",
     "test": "node --test test/*.test.mjs",
-    "prepublishOnly": "npm run build && npm test"
+    "prepublishOnly": "npm run check:gui && npm test"
   },
   "dependencies": {
-    "@opencode/plugin": "^2.2.7"
+    "@opencode/plugin": "^2.6.0"
   },
   "peerDependencies": {
     "solid-js": ">=1.9.0"

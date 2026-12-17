@@ -39,7 +39,7 @@ opencode plugin add github:bricika/opencode-quota-dashboard
 固定版本：
 
 ```powershell
-opencode plugin add github:bricika/opencode-quota-dashboard#v0.2.0
+opencode plugin add github:bricika/opencode-quota-dashboard#v0.2.1
 ```
 
 GitHub 安装取 `main` 的最新提交；npm 仍是推荐方式。

@@ -5,11 +5,11 @@
 
 OpenCode Desktop（2.6.0+）的额度面板插件：会话标题栏显示当前模型的额度胶囊，点开即可在侧边面板查看 **DeepSeek、OpenCode Go、GLM / Z.AI、小米 MiMo** 的余额与用量。
 
-![标题栏额度胶囊与额度面板](docs/images/hero.png)
+![标题栏额度胶囊与额度面板](https://raw.githubusercontent.com/bricika/opencode-quota-dashboard/main/docs/images/hero.png)
 
 *会话标题栏的额度胶囊（显示当前模型所用 provider 的额度）与点击后打开的额度面板（Go 标签）*
 
-![额度面板概览](docs/images/overview.png)
+![额度面板概览](https://raw.githubusercontent.com/bricika/opencode-quota-dashboard/main/docs/images/overview.png)
 
 *概览标签：四家额度一屏汇总*
 
@@ -36,7 +36,7 @@ opencode plugin add opencode-quota-dashboard
 
 手动加到全局 `~/.config/opencode/opencode.jsonc` 的 `plugins` 数组：`"opencode-quota-dashboard"`。
 
-或从 GitHub 安装（2.6.0+，GUI 是 Psychoscript 纯 JS，无需构建；末尾可加 `#v0.2.1` 固定版本）：
+或从 GitHub 安装（2.6.0+，GUI 是 Psychoscript 纯 JS，无需构建；末尾可加 `#v0.2.2` 固定版本）：
 
 ```powershell
 opencode plugin add github:bricika/opencode-quota-dashboard

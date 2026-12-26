@@ -13,13 +13,31 @@ OpenCode Desktop（2.6.0+）的额度面板插件：会话标题栏显示当前�
 
 *概览标签：四家额度一屏汇总*
 
+## 功能亮点
+
+### DeepSeek 峰谷价显示
+
+按北京时间显示当前高峰/低谷、低谷半价提示与下次切换时间，跨时段自动刷新；顶部胶囊和 Go 订阅选中 DeepSeek 模型时同步标注 `（峰）` / `（谷）`。
+
+![DeepSeek 峰谷价显示](https://raw.githubusercontent.com/bricika/opencode-quota-dashboard/main/docs/images/deepseek-pricing.png)
+
+*DeepSeek 标签：官方计费时段（北京时间）、低谷半价提示与下次切换时间*
+
+### OpenCode 多账号额度
+
+自动读取 OpenCode 中保存的全部 OpenCode Go 账号，当前使用账号置顶并标注“当前使用”，其余账号各自显示用量与重置时间；分模型额度与自动校准仍针对当前账号。
+
+![OpenCode 多账号额度](https://raw.githubusercontent.com/bricika/opencode-quota-dashboard/main/docs/images/go-accounts.png)
+
+*Go 标签：多账号额度一览（账号名称与 Key 尾号已脱敏）*
+
 ## 功能
 
-- **DeepSeek**：API 余额、可用状态、赠金、充值余额、官方高峰/低谷计费时段（北京时间）、低谷半价提示及下次切换时间；顶部胶囊带 `（峰）` / `（谷）`
-- **OpenCode Go**：本期 $60 用量池、5 小时 / 本周窗口、重置时间、分模型额度与自动校准；自动列出 OpenCode 中保存的全部 Go 账号并把当前使用账号置顶标注“当前使用”，设置页还可补充手动 Key；选中 DeepSeek 模型时胶囊同样标注 `（峰）` / `（谷）`
-- **GLM / Z.AI**：账户余额、累计消费、Coding Plan 窗口、本地按天采样的用量图
-- **MiMo**：余额（现金 / 赠金）、Token Plan credits、近 3 / 7 / 30 天用量图
-- **额度胶囊**：只显示当前模型所用 provider 的额度；OpenCode Go 缩写为 `GO`；每 2 分钟刷新，可在设置中隐藏
+- **DeepSeek**：API 余额、可用状态与官方峰谷计费时段（北京时间）。
+- **OpenCode Go**：$60 本期用量池、5 小时 / 本周窗口、重置时间、分模型额度与自动校准；多账号全部显示。
+- **GLM / Z.AI**：账户余额、累计消费、Coding Plan 窗口、本地按天采样的用量图。
+- **MiMo**：余额（现金 / 赠金）、Token Plan credits、近 3 / 7 / 30 天用量图。
+- **额度胶囊**：只显示当前模型所用 provider 的额度；Go 缩写为 `GO`，每 2 分钟刷新，可在设置中隐藏。
 
 ## 安装
 
@@ -49,7 +67,7 @@ opencode plugin add github:bricika/opencode-quota-dashboard
 - **`/quota`**：打开额度面板（有活动会话时开右侧面板，没有会话时开对话框）；**`/quota-settings`** 直接打开设置页。
 - **面板标签**：概览 / Go / DeepSeek / GLM / MiMo / 设置。日期范围支持 3 天 / 7 天 / 30 天；面板按设置间隔（默认 5 分钟）刷新，也可点刷新按钮立即取数；DeepSeek 计费时段跨高峰/低谷边界时自动重绘，无需重新请求余额。
 - 胶囊显隐、刷新间隔、分模型额度覆盖和接口地址都在设置页里。
-- **Go 多账号**：自动读取 OpenCode 里保存的全部 OpenCode Go 凭据（含连接名称），当前正在使用的账号置顶并标注“当前使用”，其余账号逐个显示本期用量池、5 小时 / 本周窗口和重置时间。设置页“OpenCode Go 多账号”仅用于补充未存入 OpenCode 的额外 Key：每行填 `备注=API Key`（没有备注就直接填 Key），最多 10 个；留空不修改，填写后整体替换，保存后输入框清空、用“清除”按钮删除补充列表。Go 接口不返回账号邮箱，名称只来自 OpenCode 连接名、备注或 Key 尾号。顶部胶囊仍只显示当前账号。
+- **Go 多账号**：自动读取 OpenCode 中保存的全部 Go 账号；设置页可补充未存入 OpenCode 的 Key（每行 `备注=API Key`，最多 10 个）。详见上方“OpenCode 多账号额度”。
 
 ## 凭据与安全
 

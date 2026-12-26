@@ -114,6 +114,7 @@ module.exports = plugin.defineWindow((ctx) => {
     glmBaseUrl: ctx.CreateEditor("https://open.bigmodel.cn"),
     mimoKey: ctx.CreateEditor(""),
     mimoTokenPlanKey: ctx.CreateEditor(""),
+    goAccounts: ctx.CreateEditor(""),
   }
   for (const id of format.GO_FOCUS_MODELS) editors[`quota:${id}`] = ctx.CreateEditor("")
 
@@ -157,6 +158,7 @@ module.exports = plugin.defineWindow((ctx) => {
     editors.glmBaseUrl.SetText(String(s.glmBaseUrl || ""))
     editors.mimoKey.SetText("")
     editors.mimoTokenPlanKey.SetText("")
+    editors.goAccounts.SetText("")
     for (const id of format.GO_FOCUS_MODELS) {
       const value = s.modelQuotas && s.modelQuotas[id] !== undefined ? String(s.modelQuotas[id]) : ""
       editors[`quota:${id}`].SetText(value)
@@ -230,8 +232,10 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     const mimoKey = editors.mimoKey.Text().trim()
     const mimoTokenPlanKey = editors.mimoTokenPlanKey.Text().trim()
+    const goAccounts = editors.goAccounts.Text().trim()
     if (mimoKey !== "") patch.mimoKey = mimoKey
     if (mimoTokenPlanKey !== "") patch.mimoTokenPlanKey = mimoTokenPlanKey
+    if (goAccounts !== "") patch.goAccounts = goAccounts
     return patch
   }
 
@@ -520,6 +524,7 @@ module.exports = plugin.defineWindow((ctx) => {
     const credentials = snap.credentials || {}
 
     const dsBalance = ds.balance && ds.balance.primary ? ds.balance.primary : null
+    const dsPricing = format.deepseekPricingWindow()
     const goMonth = go.status && go.status.month ? go.status.month : null
     const glmBalance = glm.balance || null
     const mimoBalance = mimo.balance || null
@@ -542,6 +547,7 @@ module.exports = plugin.defineWindow((ctx) => {
           dsBalance ? format.formatMoney(dsBalance.total, dsBalance.currency) : "—",
           ds.ok ? (ds.balance && ds.balance.isAvailable ? "可用" : "不可用") : ds.error || "未配置",
         ),
+        text(`官方计费：${dsPricing.label}（北京时间）`, { size: 10, color: "text-weak", wrap: true }),
       ],
       { tone: ds.ok && dsBalance && num(dsBalance.total) <= 0 ? "danger" : "normal" },
     )
@@ -622,11 +628,56 @@ module.exports = plugin.defineWindow((ctx) => {
   /* Tabs: Go                                                                */
   /* ----------------------------------------------------------------------- */
 
+  function goAccountCard(account) {
+    const acc = account || {}
+    const st = acc.status && acc.status.ok !== false ? acc.status : null
+    const month = st && st.month ? st.month : null
+    const header = row({ w: "full", gap: 6, align: "center", justify: "between", wrap: true }, [
+      row({ gap: 6, align: "center", wrap: true }, [
+        text(acc.name || "Go 账号", { size: 13, weight: "semibold", wrap: true }),
+        acc.current ? statusPill("当前使用") : null,
+      ]),
+      text(acc.keyHint || "", { size: 10, color: "text-weak" }),
+    ])
+    if (!month) {
+      const message = acc.error || (st && st.error) || (acc.ok ? "该账号暂无可用本期用量池" : "读取失败")
+      return card("", [header, text(message, { size: 12, wrap: true })], { tone: acc.ok ? "normal" : "danger" })
+    }
+    const pct = num(month.percent)
+    const meters = st.meters || {}
+    const rolling = meters.rolling || {}
+    const weekly = meters.weekly || {}
+    return card("", [
+      header,
+      row({ gap: 8, align: "end", wrap: true }, [
+        text(format.formatPercent(month.percent), { size: 24, weight: "bold" }),
+        text(`$${num(month.used).toFixed(2)} / $${num(month.limit).toFixed(0)}`, { size: 11, color: "text-weak" }),
+      ]),
+      progress(pct),
+      row({ w: "full", gap: 8, align: "start", wrap: true }, [
+        metric("剩余", `$${num(month.remaining).toFixed(2)}`),
+        metric("重置", month.resetsAt ? format.formatDate(month.resetsAt) : "—", month.resetsAt ? format.formatClock(month.resetsAt) : undefined),
+        metric(
+          "5 小时",
+          rolling.limit ? format.formatPercent(rolling.percent) : "—",
+          rolling.limit ? `$${num(rolling.used).toFixed(2)} / $${num(rolling.limit).toFixed(0)}` : undefined,
+        ),
+        metric(
+          "本周",
+          weekly.limit ? format.formatPercent(weekly.percent) : "—",
+          weekly.limit ? `$${num(weekly.used).toFixed(2)} / $${num(weekly.limit).toFixed(0)}` : undefined,
+        ),
+      ]),
+    ], { tone: pct >= 90 ? "danger" : pct >= 70 ? "warn" : "normal" })
+  }
+
   function goTab(goInput) {
     const go = goInput || {}
     const status = go.status || null
     const month = status && status.month ? status.month : null
     const models = go.models || null
+    const accounts = Array.isArray(go.accounts) ? go.accounts : []
+    const showAccountList = accounts.length > 1 || accounts.some((account) => !account.current)
     const configuredRows = models && Array.isArray(models.configured) ? models.configured : []
     const unconfiguredRows = models && Array.isArray(models.unconfigured) ? models.unconfigured : []
     const calibration = models && models.calibration ? models.calibration : null
@@ -637,45 +688,54 @@ module.exports = plugin.defineWindow((ctx) => {
     }
     if (go.configured && go.error) out.push(notice("danger", go.error))
 
-    if (month) {
-      const pct = num(month.percent)
+    if (showAccountList) {
       out.push(
-        card(
-          `本期用量池${status && status.productLabel ? ` · ${status.productLabel}` : ""}`,
-          [
-            row({ gap: 8, align: "end" }, [
-              text(format.formatPercent(month.percent), { size: 30, weight: "bold" }),
-              text(`$${num(month.used).toFixed(2)} / $${num(month.limit).toFixed(0)}`, { size: 11, color: "text-weak" }),
-            ]),
-            progress(pct),
-            row({ w: "full", gap: 8, align: "start" }, [
-              metric("剩余", `$${num(month.remaining).toFixed(2)}`),
-              metric("重置", month.resetsAt ? format.formatDate(month.resetsAt) : "—", month.resetsAt ? format.formatClock(month.resetsAt) : undefined),
-              metric("本期开始", status && status.access && status.access.startsAt ? format.formatDate(status.access.startsAt) : "—"),
-            ]),
-          ],
-          { tone: pct >= 90 ? "danger" : pct >= 70 ? "warn" : "normal", hint: status && status.priceLabel ? status.priceLabel : undefined },
-        ),
-      )
-    }
-
-    if (status && status.meters) {
-      const rolling = status.meters.rolling || {}
-      const weekly = status.meters.weekly || {}
-      out.push(
-        row({ w: "full", gap: 8, align: "stretch" }, [
-          card("5 小时窗口", [
-            text(format.formatPercent(rolling.percent), { size: 18, weight: "semibold" }),
-            progress(rolling.percent),
-            text(`$${num(rolling.used).toFixed(2)} / $${num(rolling.limit).toFixed(0)}`, { size: 10, color: "text-weak" }),
-          ]),
-          card("本周窗口", [
-            text(format.formatPercent(weekly.percent), { size: 18, weight: "semibold" }),
-            progress(weekly.percent),
-            text(`$${num(weekly.used).toFixed(2)} / $${num(weekly.limit).toFixed(0)}`, { size: 10, color: "text-weak" }),
-          ]),
+        col({ w: "full", gap: 6 }, [
+          sectionTitle(`Go 账号（${accounts.length}）`),
+          clean(accounts.map((account) => goAccountCard(account))),
         ]),
       )
+    } else {
+      if (month) {
+        const pct = num(month.percent)
+        out.push(
+          card(
+            `本期用量池${status && status.productLabel ? ` · ${status.productLabel}` : ""}`,
+            [
+              row({ gap: 8, align: "end" }, [
+                text(format.formatPercent(month.percent), { size: 30, weight: "bold" }),
+                text(`$${num(month.used).toFixed(2)} / $${num(month.limit).toFixed(0)}`, { size: 11, color: "text-weak" }),
+              ]),
+              progress(pct),
+              row({ w: "full", gap: 8, align: "start" }, [
+                metric("剩余", `$${num(month.remaining).toFixed(2)}`),
+                metric("重置", month.resetsAt ? format.formatDate(month.resetsAt) : "—", month.resetsAt ? format.formatClock(month.resetsAt) : undefined),
+                metric("本期开始", status && status.access && status.access.startsAt ? format.formatDate(status.access.startsAt) : "—"),
+              ]),
+            ],
+            { tone: pct >= 90 ? "danger" : pct >= 70 ? "warn" : "normal", hint: status && status.priceLabel ? status.priceLabel : undefined },
+          ),
+        )
+      }
+
+      if (status && status.meters) {
+        const rolling = status.meters.rolling || {}
+        const weekly = status.meters.weekly || {}
+        out.push(
+          row({ w: "full", gap: 8, align: "stretch" }, [
+            card("5 小时窗口", [
+              text(format.formatPercent(rolling.percent), { size: 18, weight: "semibold" }),
+              progress(rolling.percent),
+              text(`$${num(rolling.used).toFixed(2)} / $${num(rolling.limit).toFixed(0)}`, { size: 10, color: "text-weak" }),
+            ]),
+            card("本周窗口", [
+              text(format.formatPercent(weekly.percent), { size: 18, weight: "semibold" }),
+              progress(weekly.percent),
+              text(`$${num(weekly.used).toFixed(2)} / $${num(weekly.limit).toFixed(0)}`, { size: 10, color: "text-weak" }),
+            ]),
+          ]),
+        )
+      }
     }
 
     if (configuredRows.length > 0) {
@@ -755,6 +815,25 @@ module.exports = plugin.defineWindow((ctx) => {
   /* Tabs: DeepSeek                                                          */
   /* ----------------------------------------------------------------------- */
 
+  function deepseekPricingCard() {
+    const pricing = format.deepseekPricingWindow()
+    const tone = pricing.period === "peak" ? "warning" : pricing.period === "offPeak" ? "success" : undefined
+    return card("官方计费时段（北京时间）", [
+      row({ w: "full", gap: 8, align: "center", wrap: true }, [
+        ui.pill({ text: pricing.label, tone }),
+        text(pricing.rateText, { size: 12, grow: 1, wrap: true }),
+      ]),
+      kvRow("下次切换", pricing.nextAt ? `${pricing.nextText} · ${pricing.nextLabel}` : "—（请查看官方价格页）"),
+      text("周一至周五 09:00–12:00、14:00–18:00 为高峰；周末及中国节假日全天低谷。", {
+        size: 10, color: "text-weak", wrap: true,
+      }),
+      text("按北京时间与内置节假日表估算，仅适用于 DeepSeek 官方模型 Token 计价；第三方接口及实际账单以服务商为准。", {
+        size: 10, color: "text-weak", wrap: true,
+      }),
+      consoleButton(format.DEEPSEEK_PRICING_URL, "查看官方价格"),
+    ])
+  }
+
   function deepseekTab(dsInput) {
     const ds = dsInput || {}
     const balance = ds.balance || null
@@ -783,6 +862,8 @@ module.exports = plugin.defineWindow((ctx) => {
       )
     }
 
+    out.push(deepseekPricingCard())
+
     const infos = balance && Array.isArray(balance.infos) ? balance.infos : []
     for (const info of infos) {
       out.push(
@@ -796,7 +877,7 @@ module.exports = plugin.defineWindow((ctx) => {
     out.push(
       notice(
         "info",
-        "OpenCode 只保存 DeepSeek 的 API Key，没有 platform.deepseek.com 的账号登录态，因此这里只显示 API 余额，不显示官网按日用量。",
+        "OpenCode 只保存 DeepSeek 的 API Key，没有 platform.deepseek.com 的账号登录态，因此不显示官网按日用量。",
       ),
     )
     out.push(consoleButton(ds.consoleUrl, "打开 DeepSeek 控制台"))
@@ -1063,6 +1144,17 @@ module.exports = plugin.defineWindow((ctx) => {
       secure: true,
       w: 170,
     })
+    const goAccountsField = ui.field({
+      key: "go-accounts",
+      editor: editors.goAccounts,
+      placeholder: settings.goAccountsCount > 0
+        ? `已补充 ${settings.goAccountsCount} 个；留空不修改，重填将整体替换`
+        : "补充 Key（可选）：\n主号=sk-...\n备用号=sk-...",
+      multiline: true,
+      mono: true,
+      grow: 1,
+      minH: 72,
+    })
 
     return col({ w: "full", gap: 10 }, [
       col({ w: "full", gap: 0 }, [
@@ -1155,6 +1247,27 @@ module.exports = plugin.defineWindow((ctx) => {
           ]),
         ),
       ]),
+      col({ w: "full", gap: 0 }, [
+        sectionTitle("OpenCode Go 多账号"),
+        text("自动读取 OpenCode 中保存的全部 OpenCode Go 凭据（含连接名称），当前正在使用的一个置顶并标注“当前使用”。这里可选补充未存入 OpenCode 的额外 Key：每行“备注=API Key”（最多 10 个）；留空不修改，填写后整体替换现有补充列表。Go 接口不返回邮箱，名称只来自 OpenCode 连接名、备注或 Key 尾号。", {
+          size: 10,
+          color: "text-weak",
+          wrap: true,
+        }),
+        row({ w: "full", gap: 6, align: "end", pt: 4 }, [
+          goAccountsField,
+          settings.goAccountsCount > 0
+            ? ui.button({
+                key: "clear-go-accounts",
+                text: "清除",
+                size: "small",
+                variant: "ghost",
+                disabled: busy,
+                onPress: () => void saveSettings({ goAccounts: "" }),
+              })
+            : null,
+        ]),
+      ]),
       row({ gap: 6, pt: 4, wrap: true }, [
         ui.button({
           key: "save-settings",
@@ -1172,7 +1285,7 @@ module.exports = plugin.defineWindow((ctx) => {
           onPress: () => void refreshSnapshot(true),
         }),
       ]),
-      text("API key 只在 OpenCode 服务端使用；RPC 和日志都不会返回 key。清空输入框不会删除已保存的 key，请用“清除”按钮。", {
+      text("Go 多账号与 MiMo 的 API key 只在 OpenCode 服务端使用；保存后输入框会清空，RPC 和日志都不会返回 key。清空输入框不会删除已保存的 key，请用“清除”按钮。", {
         size: 10,
         color: "text-weak",
         wrap: true,
@@ -1378,10 +1491,22 @@ module.exports = plugin.defineWindow((ctx) => {
   })
 
   let ticks = 0
+  function pricingKey() {
+    const pricing = format.deepseekPricingWindow()
+    return `${pricing.period}:${pricing.nextAt || ""}`
+  }
+  let lastPricingKey = pricingKey()
   task.delay(30, function backgroundTick() {
     if (disposed) return
     try {
       maybeRefreshModelQuota()
+      // A billing-period boundary must redraw the cached balance view without
+      // waiting for another network response (or changing credentials).
+      const nextPricingKey = pricingKey()
+      if (nextPricingKey !== lastPricingKey) {
+        lastPricingKey = nextPricingKey
+        changed.Fire()
+      }
       if (panelIsOpen()) {
         if (!state.snapshot && !state.loading) {
           void refreshSnapshot(false)

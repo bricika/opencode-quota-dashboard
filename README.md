@@ -15,11 +15,11 @@ OpenCode Desktop（2.6.0+）的额度面板插件：会话标题栏显示当前�
 
 ## 功能
 
-- **DeepSeek**：API 余额、可用状态、赠金、充值余额
-- **OpenCode Go**：本期 $60 用量池、5 小时 / 本周窗口、重置时间、分模型额度与自动校准
+- **DeepSeek**：API 余额、可用状态、赠金、充值余额、官方高峰/低谷计费时段（北京时间）、低谷半价提示及下次切换时间；顶部胶囊带 `（峰）` / `（谷）`
+- **OpenCode Go**：本期 $60 用量池、5 小时 / 本周窗口、重置时间、分模型额度与自动校准；自动列出 OpenCode 中保存的全部 Go 账号并把当前使用账号置顶标注“当前使用”，设置页还可补充手动 Key；选中 DeepSeek 模型时胶囊同样标注 `（峰）` / `（谷）`
 - **GLM / Z.AI**：账户余额、累计消费、Coding Plan 窗口、本地按天采样的用量图
 - **MiMo**：余额（现金 / 赠金）、Token Plan credits、近 3 / 7 / 30 天用量图
-- **额度胶囊**：只显示当前模型所用 provider 的额度，每 2 分钟刷新，可在设置中隐藏
+- **额度胶囊**：只显示当前模型所用 provider 的额度；OpenCode Go 缩写为 `GO`；每 2 分钟刷新，可在设置中隐藏
 
 ## 安装
 
@@ -36,7 +36,7 @@ opencode plugin add opencode-quota-dashboard
 
 手动加到全局 `~/.config/opencode/opencode.jsonc` 的 `plugins` 数组：`"opencode-quota-dashboard"`。
 
-或从 GitHub 安装（2.6.0+，GUI 是 Psychoscript 纯 JS，无需构建；末尾可加 `#v0.2.2` 固定版本）：
+或从 GitHub 安装（2.6.0+，GUI 是 Psychoscript 纯 JS，无需构建；末尾可加 `#v0.3.0` 固定版本）：
 
 ```powershell
 opencode plugin add github:bricika/opencode-quota-dashboard
@@ -47,12 +47,13 @@ opencode plugin add github:bricika/opencode-quota-dashboard
 ## 使用
 
 - **`/quota`**：打开额度面板（有活动会话时开右侧面板，没有会话时开对话框）；**`/quota-settings`** 直接打开设置页。
-- **面板标签**：概览 / Go / DeepSeek / GLM / MiMo / 设置。日期范围支持 3 天 / 7 天 / 30 天；面板按设置间隔（默认 5 分钟）刷新，也可点刷新按钮立即取数。
+- **面板标签**：概览 / Go / DeepSeek / GLM / MiMo / 设置。日期范围支持 3 天 / 7 天 / 30 天；面板按设置间隔（默认 5 分钟）刷新，也可点刷新按钮立即取数；DeepSeek 计费时段跨高峰/低谷边界时自动重绘，无需重新请求余额。
 - 胶囊显隐、刷新间隔、分模型额度覆盖和接口地址都在设置页里。
+- **Go 多账号**：自动读取 OpenCode 里保存的全部 OpenCode Go 凭据（含连接名称），当前正在使用的账号置顶并标注“当前使用”，其余账号逐个显示本期用量池、5 小时 / 本周窗口和重置时间。设置页“OpenCode Go 多账号”仅用于补充未存入 OpenCode 的额外 Key：每行填 `备注=API Key`（没有备注就直接填 Key），最多 10 个；留空不修改，填写后整体替换，保存后输入框清空、用“清除”按钮删除补充列表。Go 接口不返回账号邮箱，名称只来自 OpenCode 连接名、备注或 Key 尾号。顶部胶囊仍只显示当前账号。
 
 ## 凭据与安全
 
-API key 只在 OpenCode 服务端内存中使用，不落盘、不写日志；RPC 只返回布尔状态、脱敏标签和整理后的数字。插件优先读取 OpenCode 自己的 integration（`deepseek` / `opencode-go`→`opencode` / `zai` / `xiaomi`），未连接时回退到环境变量；MiMo 也可以在设置页填 Key（存到插件自己的 `ctx.storage`）。外部请求只有 DeepSeek、OpenCode、GLM / Z.AI、小米 MiMo 官方接口，没有遥测。
+OpenCode 集成提供的 key 只在服务端内存中使用；手动填写的 MiMo Key、Go 多账号 Key 保存在插件自己的 `ctx.storage`，不写日志、不会通过 RPC 返回，界面只显示脱敏尾号和额度数字。插件优先读取 OpenCode 自己的 integration（`deepseek` / `opencode-go`→`opencode` / `zai` / `xiaomi`），未连接时回退到环境变量。外部请求只有 DeepSeek、OpenCode、GLM / Z.AI、小米 MiMo 官方接口，没有遥测。
 
 <details>
 <summary>环境变量兜底与请求接口</summary>
@@ -75,9 +76,11 @@ MiMo Token Plan 需要单独的 `tp-` key 时在设置页填写。GLM 官方不�
 
 ## 已知限制
 
-- **DeepSeek 官网按日用量不可用**：它依赖 `platform.deepseek.com` 的账号登录态，OpenCode 只保存 API Key；本插件只显示 API 余额。
+- **DeepSeek 官网按日用量不可用**：它依赖 `platform.deepseek.com` 的账号登录态，OpenCode 只保存 API Key；余额来自 API，不显示官网按日用量。
+- **DeepSeek 峰谷计费**：按北京时间与 [官方价格规则](https://api-docs.deepseek.com/zh-cn/quick_start/pricing/) 计算（内置 2026–2027 中国节假日表，不额外发送网络请求）；高峰为周一至周五 09:00–12:00、14:00–18:00，其余时段及周末、中国法定节假日全天为低谷，低谷模型 Token 单价为高峰的 50%。未收录年份显示待确认；仅为官方模型 Token 计价参考，不代表第三方接口价格或实际账单。
 - **GLM 按日用量是本地采样**：官方接口只返回累计消费，首次运行前几天可能不完整。
 - **MiMo 需要先连接**：在 OpenCode 里 `/connect` 选择 Xiaomi，或在设置页粘贴 MiMo Key；否则 MiMo 标签显示未连接。
+- **Go 多账号的范围**：额外账号只请求 `go/status`，显示本期用量池、5 小时 / 本周窗口和重置时间；分模型额度与自动校准只针对当前正在使用的账号。额外账号请求失败时只影响该账号自己的卡片，不会阻断其他账号。
 - **GUI 插件 API 是实验性的**：2.6.0 起 `./gui-experimental` 指向 `plugin.toml`，OpenCode 升级不兼容时可能需要按新的 contract 调整 `gui/`。
 - 数据层从 [dsh-quota-dashboard](https://github.com/bricika/dsh-quota-dashboard) 移植，DSH 版单独发布；本包只适用于 OpenCode。
 

@@ -1,3 +1,5 @@
+import { parseGoAccounts } from "./data.js"
+
 export type BadgeMode = "both" | "deepseek" | "go"
 
 export interface Settings {
@@ -15,6 +17,8 @@ export interface Settings {
   /** Manual fallbacks; normally the OpenCode integration supplies the key. */
   mimoKey: string
   mimoTokenPlanKey: string
+  /** Optional extra OpenCode Go accounts; one `备注=Key` per line. */
+  goAccounts: string
 }
 
 export const DEFAULT_SETTINGS: Settings = {
@@ -31,6 +35,7 @@ export const DEFAULT_SETTINGS: Settings = {
   glmBaseUrl: "https://open.bigmodel.cn",
   mimoKey: "",
   mimoTokenPlanKey: "",
+  goAccounts: "",
 }
 
 const REFRESH_CHOICES = new Set([1, 5, 15, 30, 60])
@@ -70,20 +75,23 @@ export function normalizeSettings(value: unknown): Settings {
     glmBaseUrl: stringValue(record.glmBaseUrl, DEFAULT_SETTINGS.glmBaseUrl),
     mimoKey: typeof record.mimoKey === "string" ? record.mimoKey.trim() : "",
     mimoTokenPlanKey: typeof record.mimoTokenPlanKey === "string" ? record.mimoTokenPlanKey.trim() : "",
+    goAccounts: typeof record.goAccounts === "string" ? record.goAccounts.trim() : "",
   }
 }
 
-export type PublicSettings = Omit<Settings, "mimoKey" | "mimoTokenPlanKey"> & {
+export type PublicSettings = Omit<Settings, "mimoKey" | "mimoTokenPlanKey" | "goAccounts"> & {
   mimoKeyConfigured: boolean
   mimoTokenPlanKeyConfigured: boolean
+  goAccountsCount: number
 }
 
 export function publicSettings(settings: Settings): PublicSettings {
-  const { mimoKey, mimoTokenPlanKey, ...rest } = settings
+  const { mimoKey, mimoTokenPlanKey, goAccounts, ...rest } = settings
   return {
     ...rest,
     mimoKeyConfigured: mimoKey !== "",
     mimoTokenPlanKeyConfigured: mimoTokenPlanKey !== "",
+    goAccountsCount: parseGoAccounts(goAccounts).length,
   }
 }
 
@@ -111,6 +119,7 @@ export function mergeSettings(current: Settings, patch: unknown): Settings {
   if ("mimoTokenPlanKey" in input && typeof input.mimoTokenPlanKey === "string") {
     next.mimoTokenPlanKey = input.mimoTokenPlanKey.trim()
   }
+  if ("goAccounts" in input && typeof input.goAccounts === "string") next.goAccounts = input.goAccounts.trim()
   return next
 }
 

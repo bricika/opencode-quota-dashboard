@@ -2,6 +2,7 @@ import assert from "node:assert/strict"
 import test from "node:test"
 
 import {
+  GO_MANUAL_ACCOUNT_LIMIT,
   calibrateGoModels,
   clampTz,
   computeBadge,
@@ -9,6 +10,9 @@ import {
   formatMoney,
   formatPercent,
   formatTokens,
+  maskGoAccountKey,
+  parseGoAccounts,
+  planGoAccounts,
   resolveRange,
   shapeDeepSeekBalance,
   shapeGlmBalance,
@@ -474,4 +478,66 @@ test("GLM local history turns cumulative spend into daily bars", () => {
   assert.equal(usage.daily[1].cost, 4)
   assert.equal(usage.daily[2].cost, 1)
   assert.equal(usage.cost, 5)
+})
+
+test("Go multi-account input parses remarks, bare keys, comments and duplicates", () => {
+  const raw = [
+    "# 备注可省略，每行一个 Key",
+    "主号=sk-main-1111",
+    "",
+    "sk-extra-2222",
+    "  备用 = sk-backup-3333  ",
+    "重复=sk-main-1111",
+    "坏行=",
+    "=sk-no-label",
+  ].join("\n")
+  const parsed = parseGoAccounts(raw)
+  assert.deepEqual(parsed.map((item) => item.label), ["主号", "", "备用"])
+  assert.deepEqual(parsed.map((item) => item.key), ["sk-main-1111", "sk-extra-2222", "sk-backup-3333"])
+  assert.equal(parseGoAccounts(null).length, 0)
+
+  const many = Array.from({ length: 14 }, (_, index) => `key-${index}-${String(index).padStart(4, "0")}`).join("\n")
+  assert.equal(parseGoAccounts(many).length, GO_MANUAL_ACCOUNT_LIMIT)
+})
+
+test("Go account plan marks the active key first and never exposes full keys in hints", () => {
+  assert.equal(maskGoAccountKey("sk-main-1111"), "尾号 1111")
+  assert.equal(maskGoAccountKey("abc"), "尾号 ••••")
+
+  const inputs = parseGoAccounts("主号=sk-main-1111\nsk-extra-2222\n备用=sk-backup-3333")
+  const plans = planGoAccounts("sk-main-1111", inputs)
+  assert.deepEqual(plans.map((item) => item.name), ["主号", "账号 2", "备用"])
+  assert.deepEqual(plans.map((item) => item.current), [true, false, false])
+  assert.deepEqual(plans.map((item) => item.keyHint), ["尾号 1111", "尾号 2222", "尾号 3333"])
+  assert.deepEqual(plans.map((item) => item.id), ["current", "extra-1", "extra-2"])
+  assert.equal(plans.filter((item) => item.key === "sk-main-1111").length, 1)
+
+  // If the active key is not in the manual list it is still included and first.
+  const other = planGoAccounts("sk-other-9999", inputs)
+  assert.deepEqual(other.map((item) => item.name), ["当前账号", "主号", "账号 3", "备用"])
+  assert.deepEqual(other.map((item) => item.current), [true, false, false, false])
+
+  // Without an active OpenCode key, manual accounts are still numbered from 1 and none is current.
+  const noActive = planGoAccounts(null, parseGoAccounts("alpha-aaaa\n二号=beta-bbbb"))
+  assert.deepEqual(noActive.map((item) => item.name), ["账号 1", "二号"])
+  assert.deepEqual(noActive.map((item) => item.current), [false, false])
+})
+
+test("Go stored OpenCode accounts list after the active one and before manual extras", () => {
+  const stored = [
+    { label: "OpenCode Go-qq", key: "sk-qq-4444" },
+    { label: "OpenCode Go-126", key: "sk-main-1111" },
+    { label: "OpenCode Go-lonjing", key: "sk-lon-5555" },
+  ]
+  const manual = parseGoAccounts("Manual=sk-man-9999\nOpenCode Go-qq=sk-qq-4444")
+  const plans = planGoAccounts("sk-main-1111", manual, stored)
+  assert.deepEqual(plans.map((item) => item.name), [
+    "OpenCode Go-126",
+    "OpenCode Go-qq",
+    "OpenCode Go-lonjing",
+    "Manual",
+  ])
+  assert.deepEqual(plans.map((item) => item.current), [true, false, false, false])
+  assert.deepEqual(plans.map((item) => item.keyHint), ["尾号 1111", "尾号 4444", "尾号 5555", "尾号 9999"])
+  assert.equal(plans.filter((item) => item.key === "sk-qq-4444").length, 1)
 })

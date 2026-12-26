@@ -1,7 +1,7 @@
 #:schema ../node_modules/@opencode/plugin/gui-experimental/plugin.schema.json
 id = "quota-dashboard"
 name = "Quota Dashboard"
-version = "0.2.0"
+version = "0.3.0"
 contract = "1.21"
 description = "OpenCode Desktop 额度面板：DeepSeek 余额、OpenCode Go 额度、GLM 与 MiMo 用量"
 capabilities = ["server-write"]

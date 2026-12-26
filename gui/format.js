@@ -159,6 +159,81 @@ function formatDateTime(value) {
   return `${formatDate(date)} ${formatClock(date)}`
 }
 
+// Official DeepSeek model-token pricing: https://api-docs.deepseek.com/quick_start/pricing/
+// Monday–Friday 09:00–12:00 and 14:00–18:00 Beijing time, except public holidays.
+// Weekends remain off-peak, including makeup workdays. Holiday ranges are the
+// published full holiday breaks (inclusive), not the makeup-workday lists:
+// 2026: https://www.beijing.gov.cn/zhengce/zhengcefagui/202511/t20251104_4258873.html
+// 2027: https://chinajob.mohrss.gov.cn/h5/c/2026-11-09/635850.shtml
+const CHINA_HOLIDAYS = {
+  2026: [["01-01", "01-03"], ["02-15", "02-23"], ["04-04", "04-06"], ["05-01", "05-05"], ["06-19", "06-21"], ["09-25", "09-27"], ["10-01", "10-07"]],
+  2027: [["01-01", "01-03"], ["02-05", "02-13"], ["04-03", "04-05"], ["05-01", "05-05"], ["06-09", "06-09"], ["09-15", "09-15"], ["10-01", "10-07"]],
+}
+const BEIJING_OFFSET = 8 * 60 * 60 * 1000
+const DAY_MS = 24 * 60 * 60 * 1000
+const DEEPSEEK_PERIOD_LABELS = { peak: "高峰", offPeak: "低谷", unknown: "待确认" }
+const DEEPSEEK_PRICING_URL = "https://api-docs.deepseek.com/zh-cn/quick_start/pricing/"
+
+function beijingDate(timestamp) {
+  // Use UTC getters after a fixed UTC+8 shift, independent of the device zone.
+  return new Date(timestamp + BEIJING_OFFSET)
+}
+
+function deepseekPeriodAt(timestamp) {
+  const date = beijingDate(timestamp)
+  const holidays = CHINA_HOLIDAYS[date.getUTCFullYear()]
+  // Do not guess pricing for a year whose holiday calendar is not maintained.
+  if (!holidays) return "unknown"
+  const day = date.getUTCDay()
+  const monthDay = `${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`
+  if (day === 0 || day === 6 || holidays.some(([start, end]) => monthDay >= start && monthDay <= end)) {
+    return "offPeak"
+  }
+  const minute = date.getUTCHours() * 60 + date.getUTCMinutes()
+  return (minute >= 9 * 60 && minute < 12 * 60) || (minute >= 14 * 60 && minute < 18 * 60)
+    ? "peak"
+    : "offPeak"
+}
+
+function formatBeijingDateTime(timestamp) {
+  const date = beijingDate(timestamp)
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())} ${pad2(date.getUTCHours())}:${pad2(date.getUTCMinutes())}`
+}
+
+/** Official schedule estimate only; not a provider balance or billed rate. */
+function deepseekPricingWindow(value = Date.now()) {
+  const date = asDate(value)
+  const timestamp = date ? date.getTime() : NaN
+  const period = Number.isFinite(timestamp) ? deepseekPeriodAt(timestamp) : "unknown"
+  const result = {
+    period,
+    label: DEEPSEEK_PERIOD_LABELS[period],
+    rateText: period === "peak" ? "模型 Token 高峰计价" : period === "offPeak" ? "模型 Token 单价为高峰的 50%" : "节假日表待更新，请以官方价格页为准",
+    nextAt: null,
+    nextLabel: null,
+    nextText: null,
+  }
+  if (period === "unknown") return result
+
+  const midnight = Math.floor((timestamp + BEIJING_OFFSET) / DAY_MS) * DAY_MS - BEIJING_OFFSET
+  // Two weeks covers weekends and the longest published holiday break.
+  for (let day = 0; day < 14; day += 1) {
+    for (const hour of [0, 9, 12, 14, 18]) {
+      const boundary = midnight + day * DAY_MS + hour * 60 * 60 * 1000
+      if (boundary <= timestamp) continue
+      const nextPeriod = deepseekPeriodAt(boundary)
+      if (nextPeriod === "unknown") return result
+      if (nextPeriod !== period) {
+        result.nextAt = new Date(boundary).toISOString()
+        result.nextLabel = DEEPSEEK_PERIOD_LABELS[nextPeriod]
+        result.nextText = formatBeijingDateTime(boundary)
+        return result
+      }
+    }
+  }
+  return result
+}
+
 function sourceText(credential) {
   if (!credential || !credential.configured) return "未配置"
   const source = String(credential.source || "")
@@ -186,35 +261,51 @@ function normalizeSettings(settings) {
     glmBaseUrl: typeof s.glmBaseUrl === "string" && s.glmBaseUrl ? s.glmBaseUrl : "https://open.bigmodel.cn",
     mimoKeyConfigured: s.mimoKeyConfigured === true,
     mimoTokenPlanKeyConfigured: s.mimoTokenPlanKeyConfigured === true,
+    goAccountsCount: Math.max(0, Number(s.goAccountsCount) || 0),
   }
+}
+
+/** Short capsule suffix: （峰） for peak, （谷） for off-peak; empty when unknown. */
+function deepseekPricingSuffix(pricing) {
+  if (!pricing) return ""
+  return pricing.period === "peak" ? "（峰）" : pricing.period === "offPeak" ? "（谷）" : ""
+}
+
+function isDeepSeekModel(model) {
+  const id = String(model || "").trim().toLowerCase()
+  const leaf = id.includes("/") ? id.slice(id.lastIndexOf("/") + 1) : id
+  return leaf === "deepseek" || leaf.startsWith("deepseek-") || leaf.startsWith("deepseek_") || leaf.startsWith("deepseek.")
 }
 
 /**
  * Label/title/tone for the composer pill from the server's modelQuota result.
  * Returns null when there is nothing useful to show.
  */
-function pillSummary(q) {
+function pillSummary(q, now) {
   if (!q || !q.ok) return null
 
   if (q.kind === "go") {
     const month = q.month
     if (!month) {
-      return { label: "opencode-go —", title: q.error || "OpenCode Go 本期用量池不可用" }
+      return { label: "GO —", title: q.error || "OpenCode Go 本期用量池不可用" }
     }
     const percent = Number(month.percent || 0)
     const reset = month.resetsAt ? `，重置 ${formatDate(month.resetsAt)}` : ""
+    const pricing = isDeepSeekModel(q.model) ? deepseekPricingWindow(now) : null
+    const pricingNote = pricing ? `；DeepSeek 官方计费时段：${pricing.label}（北京时间）` : ""
     return {
-      label: `opencode-go ${formatPercent(month.percent)}`,
-      title: `OpenCode Go 本期用量池：已用 $${Number(month.used || 0).toFixed(2)} / $${Number(month.limit || 0).toFixed(0)}，剩余 $${Number(month.remaining || 0).toFixed(2)}${reset}`,
+      label: `GO ${formatPercent(month.percent)}${deepseekPricingSuffix(pricing)}`,
+      title: `OpenCode Go 本期用量池：已用 $${Number(month.used || 0).toFixed(2)} / $${Number(month.limit || 0).toFixed(0)}，剩余 $${Number(month.remaining || 0).toFixed(2)}${reset}${pricingNote}`,
       tone: percent >= 90 ? "danger" : percent >= 70 ? "warning" : undefined,
     }
   }
 
   if (q.kind === "deepseek") {
     const critical = q.available === false || (q.balance && Number(q.balance.total) <= 0)
+    const pricing = deepseekPricingWindow(now)
     return {
-      label: `DeepSeek ${q.balance ? formatMoney(q.balance.total, q.balance.currency) : "—"}`,
-      title: "DeepSeek API 余额",
+      label: `DeepSeek ${q.balance ? formatMoney(q.balance.total, q.balance.currency) : "—"}${deepseekPricingSuffix(pricing)}`,
+      title: `DeepSeek API 余额 · 官方计费时段：${pricing.label}（北京时间）`,
       tone: critical ? "danger" : undefined,
     }
   }
@@ -268,6 +359,8 @@ module.exports = {
   formatTime,
   formatClock,
   formatDateTime,
+  deepseekPricingWindow,
+  DEEPSEEK_PRICING_URL,
   sourceText,
   normalizeSettings,
   pillSummary,

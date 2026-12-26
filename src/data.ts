@@ -3,7 +3,7 @@
  * `lib/data.js`; no I/O, no credentials, deterministic.
  */
 
-export const BUILD = "0.2.2"
+export const BUILD = "0.3.0"
 
 export const GO_PLAN_LABELS: Record<string, string> = {
   go: "Go",
@@ -15,6 +15,113 @@ export const GO_PLAN_PRICES: Record<string, string> = {
   go: "$10/月",
   "go-plus": "$40/月",
   "go-teams": "$20/人/月",
+}
+
+export const GO_MANUAL_ACCOUNT_LIMIT = 10
+
+export interface GoAccountInput {
+  label: string
+  key: string
+}
+
+export interface GoAccountPlan extends GoAccountInput {
+  id: string
+  name: string
+  keyHint: string
+  current: boolean
+}
+
+export interface GoStoredAccountInput {
+  label: string
+  key: string
+}
+
+export const GO_STORED_ACCOUNT_LIMIT = 20
+
+/** Mask a Go API key for display: only the last four characters stay visible. */
+export function maskGoAccountKey(key: string): string {
+  const value = String(key || "")
+  if (value.length <= 4) return "尾号 ••••"
+  return `尾号 ${value.slice(-4)}`
+}
+
+/**
+ * Parse the optional multi-account textarea. One account per line:
+ * `备注=API Key` or a bare key. Blank lines and `#` comments are ignored;
+ * keys are deduplicated in input order.
+ */
+export function parseGoAccounts(raw: unknown): GoAccountInput[] {
+  if (typeof raw !== "string") return []
+  const out: GoAccountInput[] = []
+  const seen = new Set<string>()
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim()
+    if (trimmed === "" || trimmed.startsWith("#")) continue
+    let label = ""
+    let key = trimmed
+    const sep = trimmed.indexOf("=")
+    if (sep >= 0) {
+      const left = trimmed.slice(0, sep).trim()
+      const right = trimmed.slice(sep + 1).trim()
+      if (sep === 0 || left === "" || right === "") continue
+      label = left.slice(0, 32)
+      key = right
+    }
+    if (key === "" || key.length > 4096 || seen.has(key)) continue
+    seen.add(key)
+    out.push({ label, key })
+    if (out.length >= GO_MANUAL_ACCOUNT_LIMIT) break
+  }
+  return out
+}
+
+/**
+ * Current active account first, then additional accounts already stored in
+ * OpenCode, then manual extra accounts; duplicate keys are skipped.
+ */
+export function planGoAccounts(
+  currentKey: string | null,
+  inputs: readonly GoAccountInput[],
+  stored: readonly GoStoredAccountInput[] = [],
+): GoAccountPlan[] {
+  const plans: GoAccountPlan[] = []
+  const seen = new Set<string>()
+  const storedList = (Array.isArray(stored) ? stored : [])
+    .filter((item) => item && typeof item.key === "string" && item.key !== "")
+    .slice(0, GO_STORED_ACCOUNT_LIMIT)
+    .map((item) => ({ key: item.key, label: String(item.label || "").trim().slice(0, 64) }))
+  const inputList = (Array.isArray(inputs) ? inputs : []).filter((item) => item && item.key)
+  if (currentKey) {
+    const storedMatch = storedList.find((item) => item.key === currentKey)
+    const inputMatch = inputList.find((item) => item.key === currentKey)
+    const name = (storedMatch && storedMatch.label) || (inputMatch && inputMatch.label) || "当前账号"
+    plans.push({
+      id: "current",
+      name,
+      label: name === "当前账号" ? "" : name,
+      key: currentKey,
+      keyHint: maskGoAccountKey(currentKey),
+      current: true,
+    })
+    seen.add(currentKey)
+  }
+  let extraIndex = 0
+  const addExtra = (key: string, label: string) => {
+    if (!key || seen.has(key)) return
+    seen.add(key)
+    extraIndex += 1
+    plans.push({
+      id: `extra-${extraIndex}`,
+      name: label || `账号 ${plans.length + 1}`,
+      label,
+      key,
+      keyHint: maskGoAccountKey(key),
+      current: false,
+    })
+  }
+  for (const item of storedList) addExtra(item.key, item.label)
+  for (const item of inputList) addExtra(item.key, item.label || "")
+  return plans
 }
 
 export const GO_QUOTA_CANDIDATES = [

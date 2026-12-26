@@ -39,7 +39,9 @@ export default Plugin.define({
       saveSettings: async (input) => {
         const next = mergeSettings(runtime.settings, input)
         const secretsChanged =
-          next.mimoKey !== runtime.settings.mimoKey || next.mimoTokenPlanKey !== runtime.settings.mimoTokenPlanKey
+          next.mimoKey !== runtime.settings.mimoKey ||
+          next.mimoTokenPlanKey !== runtime.settings.mimoTokenPlanKey ||
+          next.goAccounts !== runtime.settings.goAccounts
         runtime.settings = next
         await saveSettings(ctx, next)
         if (secretsChanged) {

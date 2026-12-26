@@ -38,6 +38,7 @@ const SettingsInput = {
     glmBaseUrl: { type: "string" },
     mimoKey: { type: "string" },
     mimoTokenPlanKey: { type: "string" },
+    goAccounts: { type: "string" },
   },
   additionalProperties: false,
 } as const

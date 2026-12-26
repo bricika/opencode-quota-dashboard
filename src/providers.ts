@@ -16,6 +16,8 @@ import {
   shapeMimoPlan,
   shapeMimoUsage,
   safeErrorMessage,
+  parseGoAccounts,
+  planGoAccounts,
 } from "./data.js"
 import { errorView, extractKey, fetchJson } from "./http.js"
 import type { Settings } from "./settings.js"
@@ -146,6 +148,53 @@ export function resetCredentials(runtime: Runtime): void {
   runtime.credentials.clear()
 }
 
+/**
+ * List every key-backed connection stored under the active OpenCode Go
+ * integration. OpenCode can hold several Go subscriptions at once (one is
+ * active); the plugin API domain exposes them via `integration.get`.
+ */
+async function listStoredGoAccounts(runtime: Runtime): Promise<Array<{ label: string; key: string }>> {
+  const integration = runtime.ctx && runtime.ctx.integration
+  if (!integration || typeof integration.get !== "function") return []
+  for (const integrationID of GO_INTEGRATION_IDS) {
+    let info: any = null
+    try {
+      const out = await integration.get({ integrationID })
+      info = out && out.data ? out.data : out
+    } catch {
+      continue
+    }
+    const connections = info && Array.isArray(info.connections) ? info.connections : []
+    if (connections.length === 0) continue
+    const accounts: Array<{ label: string; key: string }> = []
+    for (const connection of connections) {
+      if (!connection || typeof connection !== "object") continue
+      let key: string | null = null
+      try {
+        if (connection.type === "env") {
+          const name = typeof connection.name === "string" ? connection.name : ""
+          const value = name ? process.env[name] : undefined
+          key = typeof value === "string" && value.trim() !== "" ? value.trim() : null
+        } else {
+          key = extractKey(await integration.connection.resolve(connection))
+        }
+      } catch {
+        key = null
+      }
+      if (!key) continue
+      const label =
+        typeof connection.label === "string"
+          ? connection.label.trim()
+          : typeof connection.name === "string"
+            ? connection.name.trim()
+            : ""
+      accounts.push({ label, key })
+    }
+    if (accounts.length > 0) return accounts
+  }
+  return []
+}
+
 async function cached(runtime: Runtime, key: string, ttl: number, force: boolean, fn: () => Promise<any>): Promise<any> {
   const hit = runtime.cache.get(key)
   if (!force && hit && Date.now() - hit.at < ttl) return hit.value
@@ -234,14 +283,76 @@ export async function loadGo(
   runtime: Runtime,
   options: { force: boolean; currentModel?: { provider?: string; model?: string } | null; signal?: AbortSignal },
 ) {
-  const key = await resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"])
-  if (!key) return missing("OpenCode Go", key)
+  const [key, storedAccounts] = await Promise.all([
+    resolveKey(runtime, GO_INTEGRATION_IDS, ["OPENCODE_GO_API_KEY", "OPENCODE_API_KEY"]),
+    listStoredGoAccounts(runtime).catch(() => []),
+  ])
+  const plan = planGoAccounts(key ? key.key : null, parseGoAccounts(runtime.settings.goAccounts), storedAccounts)
+  const extraPlans = plan.filter((account) => !account.current)
+  const currentPlan = plan.find((account) => account.current) || null
+  if (!key && extraPlans.length === 0) return missing("OpenCode Go", key)
   if (!runtime.settings.go) {
-    return { configured: true, ok: false, code: "disabled", error: "Go 已在设置中关闭", credential: credentialOf(key) }
+    return { configured: !!key, ok: false, code: "disabled", error: "Go 已在设置中关闭", credential: credentialOf(key) }
+  }
+
+  async function loadManualAccounts() {
+    return Promise.all(
+      extraPlans.map(async (account) => {
+        const result = await settle(
+          cached(runtime, `go:account:${account.id}:${account.keyHint}`, 60_000, options.force, () =>
+            fetchJson("https://opencode.ai/console/api/go/status", {
+              headers: { authorization: `Bearer ${account.key}` },
+              timeoutMs: 15_000,
+              signal: options.signal,
+            }),
+          ),
+        )
+        if (!result.ok) {
+          const failure = errorView(result.error, "opencode")
+          return {
+            id: account.id,
+            name: account.name,
+            keyHint: account.keyHint,
+            current: false,
+            ok: false,
+            status: null,
+            error: failure.error,
+          }
+        }
+        const shaped = shapeGoStatus(result.value)
+        return {
+          id: account.id,
+          name: account.name,
+          keyHint: account.keyHint,
+          current: false,
+          ok: shaped.ok === true,
+          status: shaped,
+          error: shaped.ok === true ? null : "账号状态不可用",
+        }
+      }),
+    )
+  }
+
+  if (!key) {
+    const extras = await loadManualAccounts()
+    return {
+      configured: false,
+      ok: false,
+      code: "missing-key",
+      error: "未找到当前 OpenCode Go 凭据",
+      credential: credentialOf(null),
+      status: null,
+      models: { ok: false, code: "missing-key", error: "未配置当前 Go 凭据", rows: [], configured: [], unconfigured: [] },
+      periodCost: null,
+      accounts: extras,
+      accountCount: extras.length,
+      consoleUrl: "https://opencode.ai/console",
+      usageUrl: "https://opencode.ai/console/activity/usage",
+    }
   }
 
   const headers = { authorization: `Bearer ${key.key}` }
-  const [statusR, usageR, activityR] = await Promise.all([
+  const [statusR, usageR, activityR, extras] = await Promise.all([
     settle(
       cached(runtime, "go:status", 60_000, options.force, () =>
         fetchJson("https://opencode.ai/console/api/go/status", { headers, timeoutMs: 15_000, signal: options.signal }),
@@ -265,6 +376,7 @@ export async function loadGo(
         }),
       ),
     ),
+    loadManualAccounts(),
   ])
 
   const status = statusR.ok
@@ -341,6 +453,18 @@ export async function loadGo(
     models = { ...errorView(usageR.error, "opencode"), rows: [], configured: [], unconfigured: [] }
   }
 
+  const accounts = [
+    {
+      id: "current",
+      name: currentPlan && currentPlan.name ? currentPlan.name : "当前账号",
+      keyHint: currentPlan ? currentPlan.keyHint : "",
+      current: true,
+      ok: status.ok === true,
+      status,
+      error: status.ok === true ? null : (status as any).error || "账号状态不可用",
+    },
+    ...extras,
+  ]
   return {
     configured: true,
     ok: status.ok === true,
@@ -350,6 +474,8 @@ export async function loadGo(
     credential: credentialOf(key),
     consoleUrl: "https://opencode.ai/console",
     usageUrl: "https://opencode.ai/console/activity/usage",
+    accounts,
+    accountCount: accounts.length,
   }
 }
 
